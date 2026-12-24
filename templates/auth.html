@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block content %}
+<main class="auth-wrap">
+  <div class="card auth-card">
+    <h1 class="logo">Трекер приёма лекарств</h1>
+    <p class="muted center">Войдите или создайте аккаунт, чтобы вести расписание и историю приёмов</p>
+
+    {% include "_flash.html" %}
+
+    <form method="post" action="{{ url_for('login') }}" class="stack">
+      <label for="login-username">Логин</label>
+      <input id="login-username" name="username" placeholder="Например, anna" required autofocus>
+      <label for="login-password">Пароль</label>
+      <input id="login-password" name="password" type="password" required>
+      <button class="btn btn-primary" type="submit">Войти</button>
+    </form>
+
+    <div class="divider"><span>или</span></div>
+
+    <form method="post" action="{{ url_for('register') }}" class="stack">
+      <p class="muted small">Новый пользователь? Введите логин (от {{ min_username }} символов)
+        и пароль (от {{ min_password }} символов) и нажмите кнопку ниже.</p>
+      <input name="username" placeholder="Новый логин" required>
+      <input name="password" type="password" placeholder="Новый пароль" required>
+      <button class="btn btn-soft" type="submit">Создать аккаунт</button>
+    </form>
+
+    <p class="center small"><a href="{{ url_for('help_page') }}">Справка</a></p>
+    <p class="muted center tiny">Учебный проект: данные носят справочный характер и не заменяют рекомендацию врача.</p>
+  </div>
+</main>
+{% endblock %}

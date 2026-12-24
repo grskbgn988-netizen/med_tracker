@@ -1,0 +1,212 @@
+{% extends "base.html" %}
+{% block content %}
+
+<header class="topbar">
+  <div class="topbar-left">
+    <strong>Пользователь: {{ session['username'] }}</strong>
+    <span class="accent">Соблюдение: {{ stats.adherence_percent }}% &nbsp;•&nbsp; Малый остаток: {{ stats.low_stock_meds|length }}</span>
+  </div>
+  <div class="topbar-right">
+    <a class="btn btn-soft" href="{{ url_for('help_page') }}">Справка</a>
+    <a class="btn btn-soft" href="{{ url_for('logout') }}">Выйти</a>
+  </div>
+</header>
+
+<main class="container">
+
+  {% include "_flash.html" %}
+
+  {# Переключатель вкладок #}
+  <nav class="tabs">
+    <a class="tab {{ 'active' if tab == 'logs' }}"    href="{{ url_for('index', tab='logs') }}">Приёмы и фильтры</a>
+    <a class="tab {{ 'active' if tab == 'courses' }}" href="{{ url_for('index', tab='courses') }}">Курсы препаратов</a>
+    <a class="tab {{ 'active' if tab == 'stats' }}"   href="{{ url_for('index', tab='stats') }}">Аналитика и экспорт</a>
+  </nav>
+
+  {# ===================== ВКЛАДКА 1: приёмы, поиск и фильтрация ===================== #}
+  {% if tab == 'logs' %}
+  <section>
+    <form method="get" action="{{ url_for('index') }}" class="card filters">
+      <input type="hidden" name="tab" value="logs">
+      <div class="field">
+        <label for="search">Поиск</label>
+        <input id="search" name="search" value="{{ search }}" placeholder="Название препарата">
+      </div>
+      <div class="field">
+        <label for="date">Дата</label>
+        <input id="date" name="date" type="date" value="{{ day }}">
+      </div>
+      <div class="field">
+        <label for="status">Статус</label>
+        <select id="status" name="status">
+          <option value="all" {{ 'selected' if status == 'all' }}>Все статусы</option>
+          {% for key, label in status_labels.items() %}
+            <option value="{{ key }}" {{ 'selected' if status == key }}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button class="btn btn-primary" type="submit">Найти</button>
+      <button class="btn btn-soft" type="submit" name="today" value="1">Сегодня</button>
+      <a class="btn btn-soft" href="{{ url_for('index', tab='logs') }}">Сброс</a>
+    </form>
+
+    <div class="card table-card">
+      {% if logs %}
+      <table>
+        <thead>
+          <tr><th>Дата</th><th>Время</th><th>Препарат</th><th>Доза</th><th>Статус</th><th>Отмечено</th><th>Действие</th></tr>
+        </thead>
+        <tbody>
+          {% for log in logs %}
+          <tr>
+            <td>{{ log.scheduled_date }}</td>
+            <td>{{ log.scheduled_time }}</td>
+            <td class="left">{{ log.med_name }}</td>
+            <td>{{ log.dosage_amount }} {{ log.dosage_unit }}</td>
+            <td><span class="badge badge-{{ log.status }}">{{ status_labels[log.status] }}</span></td>
+            <td>{{ (log.taken_at or '—').replace('T', ' ') }}</td>
+            <td class="actions">
+              {% if log.status != 'taken' %}
+              <form method="post" action="{{ url_for('take_log', log_id=log.id) }}">
+                <button class="btn btn-primary btn-small" type="submit">✓ Принято</button>
+              </form>
+              {% endif %}
+              {% if log.status != 'missed' %}
+              <form method="post" action="{{ url_for('miss_log', log_id=log.id) }}">
+                <button class="btn btn-soft btn-small" type="submit">Пропущено</button>
+              </form>
+              {% endif %}
+              {% if log.status != 'pending' %}
+              <form method="post" action="{{ url_for('undo_log', log_id=log.id) }}">
+                <button class="btn btn-soft btn-small" type="submit">↶ Отменить</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% elif search or day or status != 'all' %}
+        <p class="empty">Ничего не найдено.<br>Измените условия поиска или нажмите «Сброс».</p>
+      {% else %}
+        <p class="empty">Приёмов пока нет.<br>Добавьте курс на вкладке «Курсы препаратов».</p>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+
+  {# ===================== ВКЛАДКА 2: курсы препаратов ===================== #}
+  {% if tab == 'courses' %}
+  <section>
+    <form method="post" action="{{ url_for('create_course') }}" class="card course-form">
+      <div class="field wide">
+        <label for="name">Название препарата</label>
+        <input id="name" name="name" value="{{ form.get('name', '') }}" placeholder="Например, Витамин D" maxlength="100" required>
+      </div>
+      <div class="field">
+        <label for="dosage_amount">Доза за приём</label>
+        <input id="dosage_amount" name="dosage_amount" type="number" min="0.01" step="0.01" value="{{ form.get('dosage_amount', '1') }}" required>
+      </div>
+      <div class="field">
+        <label for="dosage_unit">Единица</label>
+        <select id="dosage_unit" name="dosage_unit">
+          {% for unit in ['табл.', 'капс.', 'мл', 'капли', 'шт.'] %}
+            <option {{ 'selected' if form.get('dosage_unit') == unit }}>{{ unit }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="stock_quantity">Остаток в упаковке</label>
+        <input id="stock_quantity" name="stock_quantity" type="number" min="0" step="0.01" value="{{ form.get('stock_quantity', '20') }}" required>
+      </div>
+      <div class="field wide">
+        <label for="schedule_times">Время приёмов (через запятую)</label>
+        <input id="schedule_times" name="schedule_times" list="time-presets" value="{{ form.get('schedule_times', '09:00, 21:00') }}" required>
+        <datalist id="time-presets">
+          <option value="09:00"></option>
+          <option value="09:00, 21:00"></option>
+          <option value="08:00, 14:00, 20:00"></option>
+        </datalist>
+        <span class="muted tiny">Формат ЧЧ:ММ. Дважды щёлкните по полю, чтобы выбрать готовый вариант.</span>
+      </div>
+      <div class="field">
+        <label for="days_count">Дней курса</label>
+        <input id="days_count" name="days_count" type="number" min="1" max="365" value="{{ form.get('days_count', '7') }}" required>
+        <span class="muted tiny">От 1 до 365</span>
+      </div>
+      <div class="field">
+        <label for="start_date">Дата начала</label>
+        <input id="start_date" name="start_date" type="date" value="{{ form.get('start_date', today) }}" required>
+      </div>
+      <div class="field align-end">
+        <button class="btn btn-primary" type="submit">Добавить курс</button>
+      </div>
+      <p class="muted small full">Расписание приёмов создаётся автоматически на все дни курса.</p>
+    </form>
+
+    <div class="card table-card">
+      {% if medications %}
+      <table>
+        <thead>
+          <tr><th>Препарат</th><th>Доза</th><th>Время</th><th>Период</th><th>Остаток</th><th>Действие</th></tr>
+        </thead>
+        <tbody>
+          {% for med in medications %}
+          <tr>
+            <td class="left">{{ med.name }}</td>
+            <td>{{ med.dosage_amount }} {{ med.dosage_unit }}</td>
+            <td>{{ med.schedule_times }}</td>
+            <td>{{ med.start_date }} — {{ med.end_date }}</td>
+            <td class="{{ 'text-error' if med.is_low }}">{{ med.stock_quantity }} {{ med.dosage_unit }}{{ ' (мало!)' if med.is_low }}</td>
+            <td class="actions">
+              {# Перед удалением браузер спросит подтверждение (предотвращение ошибок) #}
+              <form method="post" action="{{ url_for('remove_course', course_id=med.id) }}"
+                    onsubmit="return confirm('Удалить курс и все связанные записи приёмов?');">
+                <button class="btn btn-danger btn-small" type="submit">Удалить</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+        <p class="empty">Курсов пока нет.<br>Заполните форму выше и нажмите «Добавить курс».</p>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+
+  {# ===================== ВКЛАДКА 3: аналитика и экспорт ===================== #}
+  {% if tab == 'stats' %}
+  <section>
+    <div class="tiles">
+      <div class="card tile"><div class="tile-value accent">{{ stats.adherence_percent }}%</div><div class="muted">Соблюдение курса</div></div>
+      <div class="card tile"><div class="tile-value text-ok">{{ stats.taken }}</div><div class="muted">Принято</div></div>
+      <div class="card tile"><div class="tile-value text-warn">{{ stats.pending }}</div><div class="muted">Ожидает</div></div>
+      <div class="card tile"><div class="tile-value text-error">{{ stats.missed }}</div><div class="muted">Пропущено</div></div>
+    </div>
+
+    <div class="card">
+      <p>Всего приёмов в расписании: <b>{{ stats.total }}</b></p>
+      <div class="progress"><div class="progress-bar" style="width: {{ stats.adherence_percent }}%"></div></div>
+    </div>
+
+    <div class="card">
+      <h2>Препараты с малым остатком</h2>
+      {% if stats.low_stock_meds %}
+        <ul class="low-list">
+          {% for med in stats.low_stock_meds %}
+            <li>{{ med.name }} — осталось {{ med.stock_quantity }} {{ med.dosage_unit }}</li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="text-ok">✓ Все препараты в достаточном количестве</p>
+      {% endif %}
+    </div>
+
+    <a class="btn btn-primary" href="{{ url_for('export_csv') }}">Экспортировать отчёт в CSV</a>
+  </section>
+  {% endif %}
+
+</main>
+{% endblock %}
